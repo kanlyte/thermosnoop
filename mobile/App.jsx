@@ -6,6 +6,7 @@
  */
 
 import React, { useEffect } from 'react';
+import { StatusBar } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
@@ -46,11 +47,15 @@ import MIcon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AddFarm from './src/screens/withAuth/farms/AddFarm';
 import EditFarm from './src/screens/withAuth/farms/EditFarm';
 import ViewFarm from './src/screens/withAuth/farms/ViewFarm';
-import SplashScreen from 'react-native-splash-screen';
+import BootSplash from 'react-native-bootsplash';
 import Home from './src/screens/withAuth/home/Home';
 import Welcome from './src/screens/withoutAuth/Welcome';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
+import {
+    SafeAreaProvider,
+    useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import Support from './src/screens/withAuth/support/Support';
 import Tools from './src/screens/withAuth/tools/Tools';
 import ThermalStressCalculator from './src/screens/withAuth/tools/ThermalStressCalculator';
@@ -62,6 +67,7 @@ const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 const HomeTab = () => {
+    const insets = useSafeAreaInsets();
     return (
         <Tab.Navigator
             initialRouteName={`_${FARMS}`}
@@ -72,8 +78,8 @@ const HomeTab = () => {
                 tabBarActiveTintColor: 'darkgreen',
                 tabBarInactiveTintColor: '#A1824A',
                 tabBarStyle: {
-                    height: 70,
-                    paddingBottom: 10,
+                    height: 70 + insets.bottom,
+                    paddingBottom: 10 + insets.bottom,
                 },
             }}
         >
@@ -163,7 +169,7 @@ const HomeTab = () => {
 
 const WithAuthStack = () => {
     useEffect(() => {
-        SplashScreen.hide();
+        BootSplash.hide({ fade: true });
     }, []);
     return (
         <Stack.Navigator
@@ -203,7 +209,6 @@ const WithAuthStack = () => {
                 headerTitle: '',
                 }}
             />
-
             <Stack.Screen
                 name={IOT_THERMO}
                 component={IotThermo}
@@ -229,7 +234,7 @@ const WithAuthStack = () => {
 
 const withoutAuthStack = () => {
     useEffect(() => {
-        SplashScreen.hide();
+        BootSplash.hide({ fade: true });
     }, []);
     return (
         <Stack.Navigator
@@ -257,17 +262,20 @@ const LandingStack = () => {
 
 function App() {
     return (
-        <GestureHandlerRootView style={{ flex: 1 }}>
-            <BottomSheetModalProvider>
-                <Provider store={store}>
-                    <PersistGate persistor={persistor} loading={null}>
-                        <NavigationContainer>
-                            <LandingStack />
-                        </NavigationContainer>
-                    </PersistGate>
-                </Provider>
-            </BottomSheetModalProvider>
-        </GestureHandlerRootView>
+        <SafeAreaProvider>
+            <StatusBar barStyle="dark-content" />
+            <GestureHandlerRootView style={{ flex: 1 }}>
+                <BottomSheetModalProvider>
+                    <Provider store={store}>
+                        <PersistGate persistor={persistor} loading={null}>
+                            <NavigationContainer>
+                                <LandingStack />
+                            </NavigationContainer>
+                        </PersistGate>
+                    </Provider>
+                </BottomSheetModalProvider>
+            </GestureHandlerRootView>
+        </SafeAreaProvider>
     );
 }
 

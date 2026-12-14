@@ -1,12 +1,22 @@
 import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import React from 'react';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { REGISTER, SIGN_IN } from '../screens';
 
 const Welcome = () => {
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
     return (
-        <View style={styles.container}>
+        <View
+            style={[
+                styles.container,
+                {
+                    paddingTop: 15 + insets.top,
+                    paddingBottom: 15 + insets.bottom,
+                },
+            ]}
+        >
             <Text style={styles.header_txt}>Thermosnoop</Text>
             <Image
                 style={styles.home_img}

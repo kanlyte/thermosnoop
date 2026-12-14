@@ -8,15 +8,17 @@ import MIcon from 'react-native-vector-icons/MaterialCommunityIcons';
 import FIcon from 'react-native-vector-icons/FontAwesome';
 import { NOTIFICATIONS, PROFILE, SUPPORT } from '../../screens';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TouchableOpacity } from 'react-native-gesture-handler';
 
 const Settings = () => {
     const { signOut } = useAuth();
     const { navigate } = useNavigation();
+    const insets = useSafeAreaInsets();
     const { first_name, last_name, email } = useSelector(selectCurrentUser);
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { paddingTop: insets.top }]}>
             <View style={styles.prof}>
                 <Image
                     style={styles.prof_img}

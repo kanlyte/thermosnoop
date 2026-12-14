@@ -2,6 +2,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import React, { useEffect, useState } from 'react';
 
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MIcon from 'react-native-vector-icons/MaterialCommunityIcons';
 import IoIcon from 'react-native-vector-icons/Ionicons';
 import { useSelector } from 'react-redux';
@@ -11,6 +12,7 @@ import { useAuth } from '../hooks/auth/useAuth';
 
 const Header = () => {
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
 
     const [isCardVisible, setCardVisible] = useState();
     const { first_name: loggedInUser } = useSelector(selectCurrentUser);
@@ -31,7 +33,9 @@ const Header = () => {
     };
 
     return (
-        <View style={styles.headerContainer}>
+        <View
+            style={[styles.headerContainer, { paddingTop: 25 + insets.top }]}
+        >
             {/* <TouchableOpacity onPress={() => navigation.navigate(PROFILE)}>
                 <MIcon name="account-circle-outline" style={styles.headerIcon} />
             </TouchableOpacity> */}
@@ -51,8 +55,14 @@ const Header = () => {
 
 export const BasicHeader = ({ title = 'Header' }) => {
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
     return (
-        <View style={styles.headerBasicContainer}>
+        <View
+            style={[
+                styles.headerBasicContainer,
+                { paddingTop: 25 + insets.top },
+            ]}
+        >
             <TouchableOpacity onPress={() => navigation.goBack()}>
                 <MIcon name="arrow-left" style={styles.headerIcon} />
             </TouchableOpacity>

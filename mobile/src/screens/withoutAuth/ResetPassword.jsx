@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-    SafeAreaView,
     View,
     Text,
     TextInput,
@@ -12,6 +11,7 @@ import {
   ScrollView,
     KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SIGN_IN } from '../screens';
 import EIcon from 'react-native-vector-icons/Entypo';
 import { useResetPasswordMutation } from '../../redux/apis/baseApi';
@@ -59,7 +59,7 @@ const ResetPassword = ({ navigation, route }) => {
                       [
                           {
                               text: 'OK',
-                              onPress: () => navigation.navigate(SIGN_IN),
+                              onPress: () => navigation.popTo(SIGN_IN),
                           },
                       ],
                   );

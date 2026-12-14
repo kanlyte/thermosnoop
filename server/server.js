@@ -3,7 +3,7 @@ const server = express();
 const cors = require("cors");
 const connect = require("./database/database");
 const dotenv = require("dotenv");
-const port = process.env.PORT || 8081;
+const port = process.env.PORT || 8069;
 
 //middlewares
 dotenv.config();

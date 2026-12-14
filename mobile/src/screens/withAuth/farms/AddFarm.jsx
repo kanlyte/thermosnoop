@@ -6,16 +6,16 @@ import {
     StyleSheet,
     View,
     TouchableOpacity,
-    SafeAreaView,
     ActivityIndicator,
     PermissionsAndroid,
     Alert,
     Keyboard,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import 'react-native-get-random-values';
 import { GooglePlacesAutocomplete } from 'react-native-google-places-autocomplete';
 import LocationPicker from '../../../components/LocationPicker';
-import { FARMS } from '../../screens';
+import { FARMS, HOME } from '../../screens';
 import {
     isLocationEnabled,
     promptForEnableLocationIfNeeded,
@@ -67,7 +67,7 @@ const AddFarm = ({ navigation }) => {
                                 {
                                     text: 'Cancel',
                                     onPress: () =>
-                                        navigation.navigate(`_${FARMS}`),
+                                        navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` }),
                                 },
                             ],
                             { cancelable: false },
@@ -83,7 +83,7 @@ const AddFarm = ({ navigation }) => {
                                 {
                                     text: 'Ok',
                                     onPress: () => {
-                                        navigation.navigate(`_${FARMS}`);
+                                        navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` });
                                     },
                                 },
                             ],
@@ -100,14 +100,14 @@ const AddFarm = ({ navigation }) => {
                         {
                             text: 'Ok',
                             onPress: () => {
-                                navigation.navigate(`_${FARMS}`);
+                                navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` });
                             },
                         },
                     ],
                     {
                         cancelable: true,
                         onDismiss: () => {
-                            navigation.navigate(`_${FARMS}`);
+                            navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` });
                         },
                     },
                 );
@@ -157,7 +157,7 @@ const AddFarm = ({ navigation }) => {
             Alert.alert('Success', 'New farm added successfully.', [
                 {
                     text: 'Ok',
-                    onPress: () => navigation.navigate(`_${FARMS}`),
+                    onPress: () => navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` }),
                 },
             ]);
         } catch (error) {
@@ -167,7 +167,7 @@ const AddFarm = ({ navigation }) => {
                 [
                     {
                         text: 'Back',
-                        onPress: () => navigation.navigate(`_${FARMS}`),
+                        onPress: () => navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` }),
                     },
                     {
                         text: 'Try again',
@@ -308,6 +308,7 @@ const AddFarm = ({ navigation }) => {
                 ref={bottomSheetRef}
                 index={0}
                 snapPoints={snapPoints}
+                enableDynamicSizing={false}
                 containerStyle={styles.btm_cont_style}
                 backgroundStyle={styles.btm_style}
                 enablePanDownToClose={true}

@@ -5,7 +5,9 @@ import {
     ActivityIndicator,
     Alert,
     Dimensions,
+    StatusBar,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useMemo, useState } from 'react';
 import FaIcon from 'react-native-vector-icons/FontAwesome6';
 import MIcon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -92,6 +94,7 @@ const FORECAST_TABS = {
 };
 
 const ViewFarm = ({ navigation, route }) => {
+    const insets = useSafeAreaInsets();
     const [selectedTab, setSelectedTab] = useState(TABS.CURRENT);
     const [selectedForecastTab, setSelectedForecastTab] = useState(
         FORECAST_TABS.NEXT_HR,
@@ -157,7 +160,7 @@ const ViewFarm = ({ navigation, route }) => {
                     onPress: async () => {
                         try {
                             await deleteFarm(data?.id);
-                            navigation.navigate(`_${FARMS}`);
+                            navigation.popTo(`_${HOME}`, { screen: `_${FARMS}` });
                         } catch (error) {
                             console.log(error);
                         }
@@ -225,7 +228,8 @@ const ViewFarm = ({ navigation, route }) => {
     }
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { paddingTop: insets.top }]}>
+            <StatusBar barStyle="light-content" />
             <View style={styles.container__upper}>
                 <View style={styles.header}>
                     <TouchableOpacity onPress={() => navigation.goBack()}>
@@ -276,7 +280,12 @@ const ViewFarm = ({ navigation, route }) => {
                     <ActivityIndicator />
                 </View>
             ) : (
-                <View style={styles.container__lower}>
+                <View
+                    style={[
+                        styles.container__lower,
+                        { paddingBottom: insets.bottom },
+                    ]}
+                >
                     <View style={styles.tabs}>
                         <Text
                             style={[

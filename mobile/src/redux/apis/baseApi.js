@@ -11,10 +11,16 @@ export const baseAPI = createApi({
             const response = await axiosPrivate(config);
             return { data: response };
         } catch (error) {
+            const body = error?.response?.data;
+            // the server sends error messages in either `data` or `reason`
+            const reason =
+                typeof body?.reason === 'string' ? body.reason : undefined;
             return {
                 error: {
                     status: error?.response?.status,
-                    data: error?.response?.data?.data,
+                    data: body?.data ?? reason,
+                    // no response at all means the request never reached the server
+                    isNetworkError: !error?.response,
                 },
             };
         }

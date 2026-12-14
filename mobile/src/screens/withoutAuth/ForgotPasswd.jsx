@@ -1,311 +1,444 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-    SafeAreaView,
     View,
     Text,
     TextInput,
     TouchableOpacity,
     ActivityIndicator,
     StyleSheet,
-    Modal,
-    Alert,
+    ScrollView,
+    KeyboardAvoidingView,
+    Platform,
 } from 'react-native';
-import { OTP_PIN, RESET_PASSWORD } from '../screens';
-import { Link } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import MIcon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { OtpInput } from 'react-native-otp-entry';
+import { RESET_PASSWORD } from '../screens';
 import {
-    useResetPasswordMutation,
     useSendOtp2Mutation,
     useVerifyOtp2Mutation,
 } from '../../redux/apis/baseApi';
-import { OtpInput } from 'react-native-otp-entry';
+
+const OTP_LENGTH = 6;
+const RESEND_COOLDOWN_SECONDS = 60;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Turns API errors into messages a user can act on
+const SERVER_MESSAGES = {
+    'user not found': "We couldn't find an account with that email.",
+    'wrong email format': 'Enter a valid email address.',
+    'otp incorrect': 'That code is incorrect. Check your email and try again.',
+    'otp expired': 'That code has expired. Tap "Resend code" to get a new one.',
+    'no otp found': 'No code was requested for this account. Send a new one.',
+};
+
+const getErrorMessage = (error, fallback) => {
+    if (error?.isNetworkError) {
+        return "Can't reach the server. Check your internet connection and try again.";
+    }
+    const serverMessage =
+        typeof error?.data === 'string' ? error.data.toLowerCase() : '';
+    if (SERVER_MESSAGES[serverMessage]) {
+        return SERVER_MESSAGES[serverMessage];
+    }
+    if (error?.status >= 500) {
+        return 'Something went wrong on our side. Please try again in a moment.';
+    }
+    return fallback;
+};
+
+const Banner = ({ type, message }) => {
+    if (!message) {
+        return null;
+    }
+    const isError = type === 'error';
+    return (
+        <View
+            style={[styles.banner, isError ? styles.banner_error : styles.banner_success]}
+            accessibilityLiveRegion="polite"
+        >
+            <MIcon
+                name={isError ? 'alert-circle-outline' : 'check-circle-outline'}
+                size={20}
+                color={isError ? '#b3261e' : '#1e6b2f'}
+            />
+            <Text
+                style={[styles.banner_txt, isError ? styles.banner_txt_error : styles.banner_txt_success]}
+            >
+                {message}
+            </Text>
+        </View>
+    );
+};
 
 const ForgotPasswd = ({ navigation }) => {
+    const [step, setStep] = useState('email'); // 'email' | 'otp'
     const [email, setEmail] = useState('');
+    const [emailError, setEmailError] = useState('');
     const [otp, setOtp] = useState('');
-    const [password, setPassword] = useState('');
-    const [user_id, setUser_id] = useState(null);
-    const [otpModalVisible, setOtpModalVisible] = useState(false);
-    const [resetModalVisible, setResetModalVisible] = useState(false);
-    const [sendOtp, { isLoading: isSendingOtp }] = useSendOtp2Mutation();
-    const [verifyOtp2, { isLoading: isVerifyingOtp }] = useVerifyOtp2Mutation();
-    const [resetPassword, { isLoading: isResettingPassword }] =
-        useResetPasswordMutation();
-    const handleSendOtp = async () => {
-        try {
-            const response = await sendOtp(email).unwrap();
-            // console.log('Response:', response);
-            if (response?.status) {
-                Alert.alert(
-                    'Success',
-                    response.reason || 'OTP sent successfully!',
-                );
-                setOtpModalVisible(true);
-                if (response.result?.user_id) {
-                    setUser_id(response.result?.user_id);
-                    // console.log(response.result?.user_id);
-                } else {
-                    console.warn('User ID not found in response.');
-                }
-            } else {
-                console.error('API Response Error:', response);
-                Alert.alert('Error', response.reason || 'Failed to send OTP.');
-            }
-        } catch (error) {
-            console.error('Error while sending OTP:', error);
-            console.log(error);
-            const errorMessage =
-                error?.data?.reason ||
-                error?.message ||
-                'Failed to send OTP. Please check your network connection or try again later.';
-        }
-    };
-    // const numericOtp = Number(otp);
-    const handleVerifyOtp = async () => {
-        try {
-            const numericOtp = parseInt(otp, 10);
-            console.log('OTP in handleVerifyOtp:', numericOtp);
-            const response = await verifyOtp2({
-                user_id,
-                otp: numericOtp,
-            }).unwrap();
-            console.log(otp);
-            if (response?.status) {
-                Alert.alert(
-                    'Success',
-                    response.reason || 'OTP verified successfully!',
-                );
-                setOtpModalVisible(false);
-                navigation.navigate(`${RESET_PASSWORD}`, { userId: user_id });
-            } else {
-                console.error('Unexpected API Response:', response);
-                Alert.alert('Error', response.reason || 'Failed to verify OTP');
-            }
-        } catch (error) {
-            console.error('Error while verifying OTP:', error);
+    const [userId, setUserId] = useState(null);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [cooldown, setCooldown] = useState(0);
+    const otpRef = useRef(null);
 
-            const errorMessage =
-                error?.data?.reason ||
-                error?.message ||
-                'Failed to verify OTP. Please try again later.';
-            Alert.alert('Error', errorMessage);
-        } finally {
+    const [sendOtp, { isLoading: isSendingOtp }] = useSendOtp2Mutation();
+    const [verifyOtp, { isLoading: isVerifyingOtp }] = useVerifyOtp2Mutation();
+
+    useEffect(() => {
+        if (cooldown <= 0) {
+            return;
+        }
+        const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [cooldown]);
+
+    const handleSendOtp = async () => {
+        const trimmedEmail = email.trim();
+        setError('');
+        setNotice('');
+
+        if (!trimmedEmail) {
+            setEmailError('Enter the email you signed up with.');
+            return;
+        }
+        if (!EMAIL_REGEX.test(trimmedEmail)) {
+            setEmailError('Enter a valid email address.');
+            return;
+        }
+        setEmailError('');
+
+        try {
+            const response = await sendOtp(trimmedEmail).unwrap();
+            const id = response?.result?.user_id;
+            if (!response?.status || !id) {
+                setError("We couldn't send the code. Please try again.");
+                return;
+            }
+            setUserId(id);
+            setOtp('');
+            otpRef.current?.clear();
+            setStep('otp');
+            setCooldown(RESEND_COOLDOWN_SECONDS);
+            setNotice(`We sent a ${OTP_LENGTH}-digit code to ${trimmedEmail}. It expires in 3 minutes.`);
+        } catch (err) {
+            setError(
+                getErrorMessage(err, "We couldn't send the code. Please try again."),
+            );
         }
     };
+
+    const handleVerifyOtp = async () => {
+        setError('');
+        setNotice('');
+
+        if (otp.length !== OTP_LENGTH) {
+            setError(`Enter all ${OTP_LENGTH} digits of the code.`);
+            return;
+        }
+
+        try {
+            const response = await verifyOtp({
+                user_id: userId,
+                otp: parseInt(otp, 10),
+            }).unwrap();
+            if (!response?.status) {
+                setError(
+                    getErrorMessage(
+                        { data: response?.reason },
+                        "We couldn't verify the code. Please try again.",
+                    ),
+                );
+                return;
+            }
+            navigation.navigate(RESET_PASSWORD, { userId });
+        } catch (err) {
+            setError(
+                getErrorMessage(err, "We couldn't verify the code. Please try again."),
+            );
+        }
+    };
+
+    const handleChangeEmail = () => {
+        setStep('email');
+        setOtp('');
+        setError('');
+        setNotice('');
+    };
+
+    const isOtpStep = step === 'otp';
+
     return (
-        <SafeAreaView style={styles.container}>
-            <View style={styles.appBar}>
-                <Text style={styles.title}>Reset Password</Text>
-            </View>
-            <View style={styles.contentContainer}>
-                <Text style={styles.subtitle}>
-                    Enter your email to reset password
-                </Text>
-                <TextInput
-                    style={styles.input}
-                    placeholder="Email"
-                    keyboardType="email-address"
-                    value={email}
-                    onChangeText={setEmail}
-                    autoCapitalize="none"
-                />
-                <TouchableOpacity
-                    style={styles.button}
-                    onPress={handleSendOtp}
-                    disabled={isSendingOtp}
-                >
-                    {isSendingOtp ? (
-                        <ActivityIndicator color={'white'} size={25} />
-                    ) : (
-                        <Text style={styles.buttonText}>Send OTP</Text>
-                    )}
-                </TouchableOpacity>
-            </View>
-            <Modal
-                visible={otpModalVisible}
-                animationType="slide"
-                transparent
-                onRequestClose={() => setOtpModalVisible(false)}
+        <SafeAreaView style={styles.safe} edges={['bottom', 'left', 'right']}>
+            <KeyboardAvoidingView
+                style={styles.safe}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-                <View style={styles.modalContainer}>
-                    <View style={styles.popupContainer}>
-                        <Text style={styles.title}>Verify OTP</Text>
-                        <Text style={styles.subtitle}>Enter 6 digit OTP</Text>
-                        <Text style={styles.subtitle}>sent to your Email</Text>
-                        <View style={styles.otpContainer}>
+                <ScrollView
+                    contentContainerStyle={styles.container}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    <View style={styles.icon_ctr}>
+                        <MIcon
+                            name={isOtpStep ? 'email-check-outline' : 'lock-reset'}
+                            size={30}
+                            color="darkgreen"
+                        />
+                    </View>
+
+                    <Text style={styles.header}>
+                        {isOtpStep ? 'Check your email' : 'Forgot password?'}
+                    </Text>
+                    <Text style={styles.header__sup}>
+                        {isOtpStep
+                            ? 'Enter the code we emailed you to continue.'
+                            : "Enter the email linked to your account and we'll send you a code to reset your password."}
+                    </Text>
+
+                    <Banner type="success" message={notice} />
+                    <Banner type="error" message={error} />
+
+                    {!isOtpStep ? (
+                        <>
+                            <Text style={styles.input__label}>Email</Text>
+                            <TextInput
+                                style={[styles.input, emailError ? styles.input_error : null]}
+                                placeholder="you@example.com"
+                                placeholderTextColor="#9aa59c"
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                autoComplete="email"
+                                textContentType="emailAddress"
+                                returnKeyType="send"
+                                value={email}
+                                onChangeText={text => {
+                                    setEmail(text);
+                                    if (emailError) {
+                                        setEmailError('');
+                                    }
+                                }}
+                                onSubmitEditing={handleSendOtp}
+                                editable={!isSendingOtp}
+                            />
+                            {emailError ? (
+                                <Text style={styles.field_error}>{emailError}</Text>
+                            ) : null}
+
+                            <TouchableOpacity
+                                style={[styles.button, isSendingOtp && styles.button_disabled]}
+                                onPress={handleSendOtp}
+                                disabled={isSendingOtp}
+                            >
+                                {isSendingOtp ? (
+                                    <ActivityIndicator color="white" />
+                                ) : (
+                                    <Text style={styles.buttonText}>Send code</Text>
+                                )}
+                            </TouchableOpacity>
+                        </>
+                    ) : (
+                        <>
+                            <Text style={styles.input__label}>Verification code</Text>
                             <OtpInput
-                                numberOfDigits={6}
-                                onFilled={otp => {
-                                    const formattedOtp = Array.isArray(otp)
-                                        ? otp.join('')
-                                        : otp;
-                                    console.log('OTP onFilled:', formattedOtp); // Log OTP on filled
-                                    setOtp(formattedOtp); // Update state
+                                ref={otpRef}
+                                numberOfDigits={OTP_LENGTH}
+                                type="numeric"
+                                autoFocus
+                                focusColor="darkgreen"
+                                disabled={isVerifyingOtp}
+                                onTextChange={text => {
+                                    setOtp(text);
+                                    if (error) {
+                                        setError('');
+                                    }
                                 }}
-                                onTextChange={otp => {
-                                    const formattedOtp = Array.isArray(otp)
-                                        ? otp.join('')
-                                        : otp;
-                                    console.log(
-                                        'OTP onTextChange:',
-                                        formattedOtp,
-                                    ); // Log OTP during text change
-                                    setOtp(formattedOtp); // Update state
-                                }}
-                                inputStyle={styles.otpInput}
-                                containerStyle={styles.otpInputContainer}
                                 theme={{
-                                    pinCodeTextStyle: styles.pinText,
+                                    containerStyle: styles.otp_ctr,
+                                    pinCodeContainerStyle: styles.otp_box,
+                                    focusedPinCodeContainerStyle: styles.otp_box_focused,
+                                    pinCodeTextStyle: styles.otp_txt,
                                 }}
                             />
-                        </View>
-                        <TouchableOpacity
-                            style={[
-                                styles.submitButton,
-                                isVerifyingOtp && styles.disabledButton,
-                            ]} // Disable button when loading
-                            onPress={handleVerifyOtp}
-                            disabled={isVerifyingOtp}
-                        >
-                            {isVerifyingOtp ? (
-                                <ActivityIndicator color={'white'} size={25} />
-                            ) : (
-                                <Text style={styles.buttonText}>
-                                    Verify OTP
-                                </Text>
-                            )}
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={styles.closeButton}
-                            onPress={() => setOtpModalVisible(false)}
-                        >
-                            <Text style={styles.closeButtonText}>Cancel</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            </Modal>
+
+                            <TouchableOpacity
+                                style={[styles.button, isVerifyingOtp && styles.button_disabled]}
+                                onPress={handleVerifyOtp}
+                                disabled={isVerifyingOtp}
+                            >
+                                {isVerifyingOtp ? (
+                                    <ActivityIndicator color="white" />
+                                ) : (
+                                    <Text style={styles.buttonText}>Verify code</Text>
+                                )}
+                            </TouchableOpacity>
+
+                            <View style={styles.row_actions}>
+                                <TouchableOpacity
+                                    onPress={handleSendOtp}
+                                    disabled={cooldown > 0 || isSendingOtp}
+                                >
+                                    {isSendingOtp ? (
+                                        <ActivityIndicator color="darkgreen" />
+                                    ) : (
+                                        <Text
+                                            style={[styles.link, cooldown > 0 && styles.link_disabled]}
+                                        >
+                                            {cooldown > 0
+                                                ? `Resend code in ${cooldown}s`
+                                                : 'Resend code'}
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+                                <TouchableOpacity onPress={handleChangeEmail}>
+                                    <Text style={styles.link}>Change email</Text>
+                                </TouchableOpacity>
+                            </View>
+                            <Text style={styles.hint}>
+                                Can't find it? Check your spam or junk folder.
+                            </Text>
+                        </>
+                    )}
+                </ScrollView>
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 };
+
 const styles = StyleSheet.create({
+    safe: {
+        flex: 1,
+        backgroundColor: 'white',
+    },
     container: {
-        flex: 1,
-        backgroundColor: '#FFFFFF',
-    },
-    appBar: {
-        padding: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: '#E0E0E0',
-        alignItems: 'center',
-    },
-    title: {
-        fontSize: 20,
-        fontWeight: '600',
-        color: '#000000',
-    },
-    contentContainer: {
-        flex: 1,
-        justifyContent: 'center',
         paddingHorizontal: 20,
+        paddingTop: 10,
+        paddingBottom: 30,
     },
-    subtitle: {
-        fontSize: 18,
-        fontWeight: '400',
-        color: '#555555',
-        textAlign: 'center',
+    icon_ctr: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: '#ebf2ed',
+        alignItems: 'center',
+        justifyContent: 'center',
         marginBottom: 20,
+    },
+    header: {
+        fontSize: 24,
+        fontWeight: 'bold',
+        color: 'black',
+        marginBottom: 8,
+    },
+    header__sup: {
+        fontSize: 15,
+        lineHeight: 21,
+        color: 'gray',
+        marginBottom: 24,
+    },
+    banner: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        padding: 12,
+        borderRadius: 8,
+        marginBottom: 16,
+    },
+    banner_error: {
+        backgroundColor: '#fdecea',
+    },
+    banner_success: {
+        backgroundColor: '#e7f4ea',
+    },
+    banner_txt: {
+        flex: 1,
+        fontSize: 14,
+        lineHeight: 20,
+    },
+    banner_txt_error: {
+        color: '#b3261e',
+    },
+    banner_txt_success: {
+        color: '#1e6b2f',
+    },
+    input__label: {
+        color: 'black',
+        fontWeight: '600',
+        marginBottom: 8,
     },
     input: {
         height: 48,
-        borderColor: '#B0B0B0',
-        borderWidth: 1,
+        paddingHorizontal: 15,
+        backgroundColor: '#ebf2ed',
         borderRadius: 8,
-        paddingHorizontal: 10,
+        borderWidth: 1,
+        borderColor: 'transparent',
+        color: 'black',
         fontSize: 16,
-        marginBottom: 20,
-        color: '#555555',
+    },
+    input_error: {
+        borderColor: '#b3261e',
+    },
+    field_error: {
+        color: '#b3261e',
+        fontSize: 13,
+        marginTop: 6,
     },
     button: {
         backgroundColor: 'darkgreen',
-        paddingVertical: 12,
+        height: 48,
         borderRadius: 8,
         alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: 24,
+    },
+    button_disabled: {
+        opacity: 0.7,
     },
     buttonText: {
+        color: 'white',
         fontSize: 16,
         fontWeight: '600',
-        color: '#FFFFFF',
     },
-    modalContainer: {
+    otp_ctr: {
+        gap: 8,
+    },
+    otp_box: {
         flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    },
-    popupContainer: {
-        width: '90%',
-        backgroundColor: '#fff',
-        borderRadius: 10,
-        padding: 20,
-        alignItems: 'center',
-    },
-    title: {
-        fontSize: 24,
-        fontWeight: 'bold',
-        color: '#333',
-        textAlign: 'center',
-    },
-    subtitle: {
-        fontSize: 16,
-        color: '#555',
-        textAlign: 'center',
-        marginTop: 10,
-    },
-    otpContainer: {
-        marginTop: 30,
-        width: '100%',
-        alignItems: 'center',
-    },
-    otpInput: {
-        width: 48,
-        height: 48,
-        borderRadius: 10,
+        height: 52,
+        borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#ccc',
-        fontSize: 18,
-        fontWeight: '600',
-        textAlign: 'center',
+        borderColor: '#d4ddd6',
+        backgroundColor: '#ebf2ed',
     },
-    otpInputContainer: {
+    otp_box_focused: {
+        borderColor: 'darkgreen',
+        borderWidth: 2,
+    },
+    otp_txt: {
+        fontSize: 20,
+        fontWeight: '600',
+        color: 'black',
+    },
+    row_actions: {
+        flexDirection: 'row',
         justifyContent: 'space-between',
-        width: '100%',
-    },
-    submitButton: {
-        marginTop: 30,
-        backgroundColor: 'darkgreen',
-        paddingVertical: 10,
-        borderRadius: 5,
         alignItems: 'center',
-        width: '100%',
-    },
-    submitButtonText: {
-        color: '#fff',
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    closeButton: {
         marginTop: 20,
-        alignItems: 'center',
-        width: '100%',
+        minHeight: 24,
     },
-    closeButtonText: {
-        color: 'darkgreen',
-        fontSize: 16,
-    },
-    pinText: {
-        fontSize: 18,
+    link: {
+        color: '#4c7d4d',
+        fontSize: 15,
         fontWeight: '600',
-        color: '#000000', // Ensure text is visible
-        textAlign: 'center',
+    },
+    link_disabled: {
+        color: '#a3abad',
+    },
+    hint: {
+        color: 'gray',
+        fontSize: 13,
+        marginTop: 16,
     },
 });
 

@@ -43,7 +43,7 @@ const Register = ({ navigation }) => {
                     {
                         text: 'Ok',
                         onPress: () =>
-                            navigation.navigate(SIGN_IN, {
+                            navigation.popTo(SIGN_IN, {
                                 email: formData.email,
                                 password: formData.password,
                             }),
@@ -88,7 +88,7 @@ const Register = ({ navigation }) => {
 
             <Text style={styles.linkText}>
                 Already have an account?{' '}
-                <Link to={`/${SIGN_IN}`} style={styles.link_register}>
+                <Link screen={SIGN_IN} style={styles.link_register}>
                     Sign In
                 </Link>
             </Text>

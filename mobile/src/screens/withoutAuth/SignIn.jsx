@@ -254,7 +254,7 @@ const SignIn = ({ route }) => {
                 </TouchableOpacity>
             </View>
 
-            <Link to={`/${FORGOT_PASSWD}`} style={styles.link_forgot}>
+            <Link screen={FORGOT_PASSWD} style={styles.link_forgot}>
                 Forgot Password?
             </Link>
 
@@ -271,7 +271,7 @@ const SignIn = ({ route }) => {
 
             <Text style={styles.linkText}>
                 Don't have an account?{' '}
-                <Link to={`/${REGISTER}`} style={styles.link_register}>
+                <Link screen={REGISTER} style={styles.link_register}>
                     Sign Up
                 </Link>
             </Text>
