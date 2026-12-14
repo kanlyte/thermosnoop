@@ -359,6 +359,32 @@ const IotCommand = sequelize.define(
   }
 );
 
+// registered thermo devices (created on first reading or by the app)
+const IotDevice = sequelize.define(
+  "fw_iot_devices",
+  {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
+    device_id: {
+      type: DataTypes.STRING,
+      unique: true,
+    },
+    name: {
+      type: DataTypes.STRING,
+    },
+    farm_id: {
+      type: DataTypes.INTEGER,
+    },
+  },
+  {
+    tableName: "fw_iot_devices",
+    timestamps: true,
+  }
+);
+
 const Otp = sequelize.define(
   "otp",
   {
@@ -393,4 +419,5 @@ module.exports = {
   Otp,
   IotLog,
   IotCommand,
+  IotDevice,
 };

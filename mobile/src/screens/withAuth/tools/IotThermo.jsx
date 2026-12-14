@@ -11,9 +11,15 @@ import {
     View,
 } from 'react-native';
 import {
+    useAddDeviceMutation,
     useGetDeviceLogsQuery,
+    useGetDevicesQuery,
+    useRemoveDeviceMutation,
     useSendDeviceCommandMutation,
 } from '../../../redux/apis/iotApi';
+import { useGetFarmsQuery } from '../../../redux/apis/baseApi';
+import { useSelector } from 'react-redux';
+import { selectCurrentUser } from '../../../redux/slices/authSlice';
 
 const POLL_MS = 15000;
 
@@ -32,10 +38,199 @@ const formatTime = value => {
     return new Date(value).toLocaleString();
 };
 
+// Top-level screen: list of saved devices, or one device's details
 const IotThermo = () => {
-    const [deviceId, setDeviceId] = useState('');
-    const [activeId, setActiveId] = useState('');
+    const [selectedId, setSelectedId] = useState(null);
 
+    if (selectedId) {
+        return (
+            <DeviceDetail
+                deviceId={selectedId}
+                onBack={() => setSelectedId(null)}
+            />
+        );
+    }
+
+    return <DeviceList onOpen={setSelectedId} />;
+};
+
+const DeviceList = ({ onOpen }) => {
+    const [showAdd, setShowAdd] = useState(false);
+    const [newId, setNewId] = useState('');
+    const [newName, setNewName] = useState('');
+    const [farmId, setFarmId] = useState(null);
+
+    const { id: userId } = useSelector(selectCurrentUser);
+    const { data: farms = [] } = useGetFarmsQuery(userId, { skip: !userId });
+    // default to the first farm until the user picks another
+    const chosenFarm = farmId ?? farms[0]?.id ?? null;
+    const canSave = Boolean(newId.trim()) && Boolean(chosenFarm);
+
+    const {
+        data: devices = [],
+        isFetching,
+        isLoading,
+        isError,
+        error,
+        refetch,
+    } = useGetDevicesQuery(undefined, { pollingInterval: POLL_MS });
+
+    const [addDevice, { isLoading: isAdding }] = useAddDeviceMutation();
+
+    const handleAdd = async () => {
+        const result = await addDevice({
+            device_id: newId.trim(),
+            name: newName.trim(),
+            farm_id: chosenFarm,
+        });
+        if (result?.error) {
+            Alert.alert(
+                'Could not add device',
+                String(result.error.data || 'Please try again'),
+            );
+            return;
+        }
+        setNewId('');
+        setNewName('');
+        setShowAdd(false);
+    };
+
+    return (
+        <ScrollView
+            style={styles.container}
+            refreshControl={
+                <RefreshControl
+                    refreshing={isFetching && !isLoading}
+                    onRefresh={refetch}
+                />
+            }
+        >
+            <Text style={styles.header}>IoT Thermo</Text>
+            <Text style={styles.header__sup}>
+                Tap a device to see its readings and controls
+            </Text>
+
+            <TouchableOpacity
+                style={styles.addBtn}
+                onPress={() => setShowAdd(v => !v)}
+            >
+                <Text style={styles.buttonText}>
+                    {showAdd ? 'Cancel' : '+ Add device'}
+                </Text>
+            </TouchableOpacity>
+
+            {showAdd && (
+                <View style={styles.card}>
+                    <Text style={styles.input__label}>Farm</Text>
+                    {farms.length === 0 ? (
+                        <Text style={styles.hint}>
+                            You have no farms yet. Add a farm first.
+                        </Text>
+                    ) : (
+                        <View style={styles.chips}>
+                            {farms.map(farm => (
+                                <TouchableOpacity
+                                    key={farm.id}
+                                    style={[
+                                        styles.chip,
+                                        chosenFarm === farm.id && styles.chipActive,
+                                    ]}
+                                    onPress={() => setFarmId(farm.id)}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.chipText,
+                                            chosenFarm === farm.id && styles.chipTextActive,
+                                        ]}
+                                    >
+                                        {farm.name}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    )}
+
+                    <Text style={[styles.input__label, { marginTop: 12 }]}>Device ID</Text>
+                    <TextInput
+                        style={styles.input}
+                        placeholder="e.g. 7ovJxYXO"
+                        placeholderTextColor={'#c5ccc4'}
+                        autoCapitalize="characters"
+                        value={newId}
+                        onChangeText={setNewId}
+                    />
+                    <Text style={[styles.input__label, { marginTop: 12 }]}>
+                        Name (optional)
+                    </Text>
+                    <TextInput
+                        style={styles.input}
+                        placeholder="e.g. Barn 2 thermo"
+                        placeholderTextColor={'#c5ccc4'}
+                        value={newName}
+                        onChangeText={setNewName}
+                    />
+                    <TouchableOpacity
+                        style={[styles.saveBtn, !canSave && { opacity: 0.5 }]}
+                        disabled={!canSave || isAdding}
+                        onPress={handleAdd}
+                    >
+                        <Text style={styles.buttonText}>
+                            {isAdding ? 'Saving...' : 'Save device'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+
+            {isLoading && (
+                <ActivityIndicator color="darkgreen" style={{ marginTop: 20 }} />
+            )}
+
+            {isError && (
+                <Text style={styles.error}>
+                    {String(error?.data || 'Could not load devices')}
+                </Text>
+            )}
+
+            {!isLoading && !isError && devices.length === 0 && (
+                <Text style={styles.hint}>
+                    No devices yet. Tap "+ Add device" and enter the ID printed
+                    on your thermo.
+                </Text>
+            )}
+
+            {devices.map(device => (
+                <TouchableOpacity
+                    key={device.device_id}
+                    style={styles.deviceCard}
+                    onPress={() => onOpen(device.device_id)}
+                >
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.deviceTitle}>
+                            {device.name || device.device_id}
+                        </Text>
+                        <Text style={styles.deviceSub}>
+                            {device.device_id}
+                            {device.farm_name ? ` · ${device.farm_name}` : ''}
+                        </Text>
+                        <Text style={styles.meta}>
+                            {device.last_seen
+                                ? `Last seen ${formatTime(device.last_seen)}`
+                                : 'No readings yet'}
+                        </Text>
+                    </View>
+                    {device.temp != null && (
+                        <View style={styles.deviceReading}>
+                            <Text style={styles.deviceTemp}>{device.temp}°C</Text>
+                            <Text style={styles.deviceSub}>{device.humidity}%</Text>
+                        </View>
+                    )}
+                </TouchableOpacity>
+            ))}
+        </ScrollView>
+    );
+};
+
+const DeviceDetail = ({ deviceId, onBack }) => {
     const {
         data: logs = [],
         isFetching,
@@ -44,18 +239,20 @@ const IotThermo = () => {
         error,
         refetch,
     } = useGetDeviceLogsQuery(
-        { deviceId: activeId, limit: 30 },
-        { skip: !activeId, pollingInterval: POLL_MS },
+        { deviceId, limit: 30 },
+        { pollingInterval: POLL_MS },
     );
 
     const [sendCommand, { isLoading: isSending }] =
         useSendDeviceCommandMutation();
+    const [removeDevice, { isLoading: isRemoving }] =
+        useRemoveDeviceMutation();
 
     const latest = logs[0];
 
     const handleCommand = async (output, state) => {
         const result = await sendCommand({
-            deviceId: activeId,
+            deviceId,
             command: 'set_output',
             payload: { output, state },
         });
@@ -66,60 +263,61 @@ const IotThermo = () => {
         }
     };
 
+    const handleRemove = () => {
+        Alert.alert(
+            'Remove device?',
+            `${deviceId} will be removed from your list. Its readings are kept.`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: async () => {
+                        const result = await removeDevice({ deviceId });
+                        if (result?.error) {
+                            Alert.alert(
+                                'Could not remove',
+                                String(result.error.data || 'Please try again'),
+                            );
+                        } else {
+                            onBack();
+                        }
+                    },
+                },
+            ],
+        );
+    };
+
     return (
         <ScrollView
             style={styles.container}
             refreshControl={
                 <RefreshControl
                     refreshing={isFetching && !isLoading}
-                    onRefresh={() => activeId && refetch()}
+                    onRefresh={refetch}
                 />
             }
         >
-            <Text style={styles.header}>IoT Thermo</Text>
-            <Text style={styles.header__sup}>
-                Live readings and controls for your thermo device
-            </Text>
+            <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+                <Text style={styles.backText}>‹ All devices</Text>
+            </TouchableOpacity>
+            <Text style={styles.header}>{deviceId}</Text>
+            <Text style={styles.header__sup}>Live readings and controls</Text>
 
-            <Text style={styles.input__label}>Device ID</Text>
-            <View style={styles.row}>
-                <TextInput
-                    style={[styles.input, styles.flex]}
-                    placeholder="e.g. FARM-001"
-                    placeholderTextColor={'#c5ccc4'}
-                    autoCapitalize="characters"
-                    value={deviceId}
-                    onChangeText={setDeviceId}
-                />
-                <TouchableOpacity
-                    style={styles.connectBtn}
-                    onPress={() => setActiveId(deviceId.trim())}
-                    disabled={!deviceId.trim()}
-                >
-                    <Text style={styles.buttonText}>Connect</Text>
-                </TouchableOpacity>
-            </View>
-
-            {!activeId && (
-                <Text style={styles.hint}>
-                    Enter the device ID printed on your thermo to see its
-                    readings.
-                </Text>
-            )}
-
-            {activeId && isLoading && (
+            {isLoading && (
                 <ActivityIndicator color="darkgreen" style={{ marginTop: 20 }} />
             )}
 
-            {activeId && isError && (
+            {isError && (
                 <Text style={styles.error}>
                     {String(error?.data || 'Could not load device data')}
                 </Text>
             )}
 
-            {activeId && !isLoading && !isError && !latest && (
+            {!isLoading && !isError && !latest && (
                 <Text style={styles.hint}>
-                    No readings yet for {activeId}.
+                    No readings yet. The device will show up here once it sends
+                    its first reading.
                 </Text>
             )}
 
@@ -186,6 +384,16 @@ const IotThermo = () => {
                     </View>
                 </>
             )}
+
+            <TouchableOpacity
+                style={styles.removeBtn}
+                disabled={isRemoving}
+                onPress={handleRemove}
+            >
+                <Text style={styles.buttonText}>
+                    {isRemoving ? 'Removing...' : 'Remove device'}
+                </Text>
+            </TouchableOpacity>
         </ScrollView>
     );
 };
@@ -218,7 +426,7 @@ const styles = StyleSheet.create({
         marginBottom: 5,
     },
     header__sup: {
-        marginBottom: 25,
+        marginBottom: 20,
         fontSize: 16,
         color: 'gray',
         fontWeight: '600',
@@ -226,16 +434,7 @@ const styles = StyleSheet.create({
     input__label: {
         fontWeight: 'bold',
         color: 'black',
-        marginBottom: 10,
-    },
-    row: {
-        flexDirection: 'row',
-        gap: 10,
-        alignItems: 'center',
-        marginBottom: 15,
-    },
-    flex: {
-        flex: 1,
+        marginBottom: 8,
     },
     input: {
         paddingHorizontal: 15,
@@ -244,11 +443,56 @@ const styles = StyleSheet.create({
         borderRadius: 5,
         color: 'black',
     },
-    connectBtn: {
+    addBtn: {
         backgroundColor: 'darkgreen',
-        paddingHorizontal: 16,
         paddingVertical: 12,
         borderRadius: 5,
+        alignItems: 'center',
+        marginBottom: 15,
+    },
+    saveBtn: {
+        backgroundColor: 'darkgreen',
+        paddingVertical: 12,
+        borderRadius: 5,
+        alignItems: 'center',
+        marginTop: 15,
+    },
+    chips: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    chip: {
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: 'darkgreen',
+    },
+    chipActive: {
+        backgroundColor: 'darkgreen',
+    },
+    chipText: {
+        color: 'darkgreen',
+        fontWeight: '600',
+    },
+    chipTextActive: {
+        color: 'white',
+    },
+    removeBtn: {
+        backgroundColor: '#99352e',
+        paddingVertical: 12,
+        borderRadius: 5,
+        alignItems: 'center',
+        marginBottom: 30,
+    },
+    backBtn: {
+        marginBottom: 10,
+    },
+    backText: {
+        color: 'darkgreen',
+        fontSize: 16,
+        fontWeight: '700',
     },
     buttonText: {
         color: 'white',
@@ -261,6 +505,33 @@ const styles = StyleSheet.create({
     error: {
         color: '#99352e',
         marginTop: 10,
+    },
+    deviceCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#dedcdc',
+        borderRadius: 10,
+        padding: 16,
+        marginBottom: 12,
+    },
+    deviceTitle: {
+        fontSize: 18,
+        fontWeight: '700',
+        color: 'black',
+    },
+    deviceSub: {
+        color: '#888',
+        marginBottom: 4,
+    },
+    deviceReading: {
+        alignItems: 'flex-end',
+        marginLeft: 10,
+    },
+    deviceTemp: {
+        fontSize: 22,
+        fontWeight: 'bold',
+        color: 'black',
     },
     card: {
         borderWidth: 1,
