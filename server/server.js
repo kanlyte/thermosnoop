@@ -3,8 +3,8 @@ const server = express();
 const cors = require("cors");
 const connect = require("./database/database");
 const dotenv = require("dotenv");
-// HTTP port for the API; override with PORT in .env
-const port = process.env.PORT || 8069;
+// HTTP port for the API (nginx proxies to this port)
+const port = process.env.PORT || 8081;
 
 //middlewares
 dotenv.config();
