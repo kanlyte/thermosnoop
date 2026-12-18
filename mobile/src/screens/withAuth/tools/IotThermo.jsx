@@ -110,14 +110,14 @@ const DeviceList = ({ onOpen }) => {
                 Tap a device to see its readings and controls
             </Text>
 
-            <TouchableOpacity
-                style={styles.addBtn}
-                onPress={() => setShowAdd(v => !v)}
-            >
-                <Text style={styles.buttonText}>
-                    {showAdd ? 'Cancel' : '+ Add device'}
-                </Text>
-            </TouchableOpacity>
+            {!showAdd && (
+                <TouchableOpacity
+                    style={styles.addBtn}
+                    onPress={() => setShowAdd(true)}
+                >
+                    <Text style={styles.buttonText}>+ Add device</Text>
+                </TouchableOpacity>
+            )}
 
             {showAdd && (
                 <View style={styles.card}>

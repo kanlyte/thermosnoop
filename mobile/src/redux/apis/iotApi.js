@@ -56,10 +56,10 @@ export const iotApi = createApi({
         }),
 
         addDevice: build.mutation({
-            query: ({ device_id, name }) => ({
+            query: ({ device_id, name, farm_id }) => ({
                 url: '/iot/devices',
                 method: 'POST',
-                data: { device_id, name },
+                data: { device_id, name, farm_id },
             }),
             invalidatesTags: [{ type: DEVICES_TAG, id: 'LIST' }],
         }),
